@@ -169,8 +169,7 @@ def collect_work_item_summary(target_doctype: str, target_name: str) -> dict[str
 	}
 
 
-def update_work_item_summary(target_doctype: str, target_name: str) -> dict[str, Any]:
-	summary = collect_work_item_summary(target_doctype, target_name)
+def summary_fields(summary: dict[str, Any]) -> dict[str, Any]:
 	field_map = {
 		"custom_git_development_status": summary["development_status"],
 		"custom_git_artifact_count": summary["artifact_count"],
@@ -182,7 +181,16 @@ def update_work_item_summary(target_doctype: str, target_name: str) -> dict[str,
 	if summary["last_merge_request"]:
 		field_map["custom_git_last_merge_request"] = summary["last_merge_request"]["artifact_name"]
 
-	field_map = {key: value for key, value in field_map.items() if value is not None}
+	return {key: value for key, value in field_map.items() if value is not None}
+
+
+def update_work_item_summary(target_doctype: str, target_name: str) -> dict[str, Any]:
+	summary = collect_work_item_summary(target_doctype, target_name)
+	if target_doctype == "Issue" and "helpdesk" in frappe.get_installed_apps():
+		for provider in frappe.get_hooks("dinext_git_issue_summary_providers"):
+			if frappe.get_attr(provider)(target_doctype, target_name, summary):
+				return summary
+	field_map = summary_fields(summary)
 	if field_map:
 		frappe.db.set_value(target_doctype, target_name, field_map, update_modified=False)
 
