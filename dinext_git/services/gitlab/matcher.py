@@ -9,6 +9,7 @@ from typing import Any
 import frappe
 
 from dinext_git.services.gitlab.constants import WORK_ITEM_DOCTYPES
+from dinext_git.services.gitlab.helpdesk import TICKET_KEY, ticket_context
 
 # Backward-compatible legacy pattern for Jira-style keys.
 LEGACY_KEY_PATTERN = re.compile(r"\b(?P<key>[A-Z][A-Z0-9]+-\d+)\b")
@@ -151,6 +152,9 @@ def extract_candidate_keys(*texts: str | None) -> list[str]:
 	for text in texts:
 		if not text:
 			continue
+		for match in TICKET_KEY.finditer(text):
+			_append_unique_key(keys, seen, match.group().upper())
+		text = TICKET_KEY.sub(" ", text)
 		keys.extend(_extract_meta_pattern_keys(text, seen))
 		keys.extend(_extract_alias_keys(text, seen))
 		keys.extend(_extract_generic_token_keys(text, seen))
@@ -168,7 +172,7 @@ def _lookup_work_item_by_name(name: str) -> dict[str, Any] | None:
 	return None
 
 
-def resolve_key(key: str) -> dict[str, Any] | None:
+def resolve_key(key: str, *, lock_alias: bool = False) -> dict[str, Any] | None:
 	key = (key or "").strip()
 	if not key:
 		return None
@@ -180,29 +184,38 @@ def resolve_key(key: str) -> dict[str, Any] | None:
 
 	upper_key = key.upper()
 	if not frappe.db.table_exists("Development Key Alias"):
-		return None
+		return _resolve_ticket_key(upper_key)
 
 	alias = frappe.db.get_value(
 		"Development Key Alias",
 		{"alias_value": upper_key, "enabled": 1},
 		["target_doctype", "target_name", "alias_type"],
 		as_dict=True,
+		for_update=lock_alias,
 	)
 	if not alias:
-		return None
+		return _resolve_ticket_key(upper_key)
 
 	doc = frappe.db.get_value(
 		alias["target_doctype"],
 		alias["target_name"],
 		["name", "project", "subject", "status"],
 		as_dict=True,
+		for_update=lock_alias,
 	)
 	if not doc:
-		return None
+		return _resolve_ticket_key(upper_key)
 
 	doc["doctype"] = alias["target_doctype"]
 	doc["resolved_by"] = alias["alias_type"]
 	return doc
+
+
+def _resolve_ticket_key(key: str) -> dict[str, Any] | None:
+	if match := TICKET_KEY.fullmatch(key):
+		if ticket := ticket_context(match.group("name")):
+			return {**ticket, "resolved_by": "Helpdesk Key"}
+	return None
 
 
 def resolve_keys(*texts: str | None) -> list[dict[str, Any]]:

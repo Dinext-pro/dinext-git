@@ -186,6 +186,8 @@ def summary_fields(summary: dict[str, Any]) -> dict[str, Any]:
 
 def update_work_item_summary(target_doctype: str, target_name: str) -> dict[str, Any]:
 	summary = collect_work_item_summary(target_doctype, target_name)
+	if target_doctype == "HD Ticket":
+		return summary
 	if target_doctype == "Issue" and "helpdesk" in frappe.get_installed_apps():
 		for provider in frappe.get_hooks("dinext_git_issue_summary_providers"):
 			if frappe.get_attr(provider)(target_doctype, target_name, summary):

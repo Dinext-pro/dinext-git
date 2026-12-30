@@ -6,7 +6,8 @@ from typing import Any
 
 import frappe
 
-from dinext_git.services.gitlab.matcher import resolve_keys
+from dinext_git.services.gitlab.helpdesk import TICKET, TICKET_KEY
+from dinext_git.services.gitlab.matcher import resolve_key, resolve_keys
 from dinext_git.services.gitlab.store import (
 	build_artifact_link_payload,
 	build_artifact_payload,
@@ -54,18 +55,32 @@ def log_event(
 	)
 
 
-def _link_resolved_keys(artifact_name: str, resolved_docs: list[dict[str, Any]], link_source: str) -> None:
-	for idx, doc in enumerate(resolved_docs):
+def _link_resolved_keys(
+	artifact_name: str, resolved_docs: list[dict[str, Any]], link_source: str, mapping: str | None
+) -> None:
+	primary = 1
+	for doc in resolved_docs:
+		key = doc["matched_key"]
+		if doc["doctype"] == TICKET or TICKET_KEY.fullmatch(key):
+			project = frappe.db.get_value("GitLab Project Mapping", mapping, "project") if mapping else None
+			if not project or project != doc.get("project"):
+				continue
+			if doc["doctype"] == TICKET and not frappe.db.get_value(TICKET, doc["name"], "name", for_update=True):
+				# The reverse migration can finish while the event is waiting for the ticket.
+				doc = resolve_key(key, lock_alias=True)
+				if not doc or doc["doctype"] != "Issue" or doc.get("project") != project:
+					continue
 		upsert_artifact_link(
 			build_artifact_link_payload(
 				artifact=artifact_name,
 				target_doctype=doc["doctype"],
 				target_name=doc["name"],
 				link_source=link_source,
-				extracted_key=doc["matched_key"],
-				is_primary=1 if idx == 0 else 0,
+				extracted_key=key,
+				is_primary=primary,
 			)
 		)
+		primary = 0
 
 
 def _is_zero_sha(value: str | None) -> bool:
@@ -164,7 +179,7 @@ def normalize_push_event(instance: str, mapping: str | None, payload: dict[str, 
 			},
 		)
 	)
-	_link_resolved_keys(branch_artifact, resolved, "branch_name")
+	_link_resolved_keys(branch_artifact, resolved, "branch_name", mapping)
 
 	commit_artifacts = []
 	for commit in payload.get("commits", []):
@@ -186,7 +201,7 @@ def normalize_push_event(instance: str, mapping: str | None, payload: dict[str, 
 				},
 			)
 		)
-		_link_resolved_keys(commit_artifact, resolve_keys(commit.get("message")), "commit_message")
+		_link_resolved_keys(commit_artifact, resolve_keys(commit.get("message")), "commit_message", mapping)
 		commit_artifacts.append(commit_artifact)
 
 	return {"branch": branch_artifact, "commits": commit_artifacts}
@@ -220,7 +235,7 @@ def normalize_merge_request_event(instance: str, mapping: str | None, payload: d
 			},
 		)
 	)
-	_link_resolved_keys(artifact_name, resolved, "mr_title")
+	_link_resolved_keys(artifact_name, resolved, "mr_title", mapping)
 	return {"merge_request": artifact_name}
 
 
@@ -254,7 +269,7 @@ def normalize_pipeline_event(instance: str, mapping: str | None, payload: dict[s
 			},
 		)
 	)
-	_link_resolved_keys(pipeline_artifact, resolved, "pipeline_ref")
+	_link_resolved_keys(pipeline_artifact, resolved, "pipeline_ref", mapping)
 
 	job_artifacts = []
 	for build in payload.get("builds", []):
@@ -277,7 +292,7 @@ def normalize_pipeline_event(instance: str, mapping: str | None, payload: dict[s
 				},
 			)
 		)
-		_link_resolved_keys(job_artifact, resolved, "pipeline_ref")
+		_link_resolved_keys(job_artifact, resolved, "pipeline_ref", mapping)
 		job_artifacts.append(job_artifact)
 
 		environment = build.get("environment") or {}
@@ -301,7 +316,7 @@ def normalize_pipeline_event(instance: str, mapping: str | None, payload: dict[s
 					},
 				)
 			)
-			_link_resolved_keys(deployment_artifact, resolved, "deployment_ref")
+			_link_resolved_keys(deployment_artifact, resolved, "deployment_ref", mapping)
 
 	return {"pipeline": pipeline_artifact, "jobs": job_artifacts}
 
@@ -348,7 +363,7 @@ def normalize_tag_push_event(instance: str, mapping: str | None, payload: dict[s
 			},
 		)
 	)
-	_link_resolved_keys(tag_artifact, resolved, "release_ref")
+	_link_resolved_keys(tag_artifact, resolved, "release_ref", mapping)
 	return {"tag": tag_artifact}
 
 
@@ -420,5 +435,5 @@ def normalize_release_event(instance: str, mapping: str | None, payload: dict[st
 			},
 		)
 	)
-	_link_resolved_keys(release_artifact, resolved, "release_ref")
+	_link_resolved_keys(release_artifact, resolved, "release_ref", mapping)
 	return {"release": release_artifact}

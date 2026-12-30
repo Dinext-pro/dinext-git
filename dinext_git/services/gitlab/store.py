@@ -8,6 +8,7 @@ import frappe
 from frappe import _
 
 from dinext_git.services.gitlab.constants import DELETED_ARTIFACT_STATUS, find_non_deleted_artifact_name
+from dinext_git.services.gitlab.helpdesk import TICKET, ticket_context
 from dinext_git.services.gitlab.utils import json_dumps, make_uid, project_id_from_payload, project_path_from_payload
 
 
@@ -442,6 +443,12 @@ def build_artifact_payload(
 	}
 
 
+def work_item_project(doctype: str, name: str) -> str | None:
+	if doctype == TICKET:
+		return (ticket_context(name) or {}).get("project")
+	return frappe.db.get_value(doctype, name, "project")
+
+
 def build_artifact_link_payload(
 	*,
 	artifact: str,
@@ -457,7 +464,7 @@ def build_artifact_link_payload(
 		"artifact": artifact,
 		"target_doctype": target_doctype,
 		"target_name": target_name,
-		"project": frappe.db.get_value(target_doctype, target_name, "project"),
+		"project": work_item_project(target_doctype, target_name),
 		"link_source": link_source,
 		"extracted_key": extracted_key,
 		"is_primary": is_primary,

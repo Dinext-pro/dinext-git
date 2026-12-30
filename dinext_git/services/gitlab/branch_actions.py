@@ -9,6 +9,7 @@ from frappe import _
 
 from dinext_git.services.gitlab.client import GitLabClient
 from dinext_git.services.gitlab.constants import DELETED_ARTIFACT_STATUS, find_non_deleted_artifact_name
+from dinext_git.services.gitlab.helpdesk import TICKET, TICKET_KEY, ticket_context
 from dinext_git.services.gitlab.projector import update_work_item_summary
 from dinext_git.services.gitlab.store import (
 	build_artifact_link_payload,
@@ -166,24 +167,43 @@ def build_branch_name(
 ) -> str:
 	template = _resolve_branch_template(mapping, branch_template)
 	resolved_slug = _resolve_branch_slug_fragment(doc)
+	key = doc.get("key") or doc["name"]
 	context = {
-		"key": doc["name"],
+		"key": key,
 		"slug": resolved_slug,
-		"doctype": doc["doctype"].lower(),
-		"type_slug": "bugfix" if doc["doctype"] == "Issue" else "feature",
+		"doctype": doc["doctype"].lower().replace(" ", "-"),
+		"type_slug": "bugfix" if doc["doctype"] in ("Issue", TICKET) else "feature",
 		"project": slugify_fragment(mapping.get("project") or ""),
 	}
 	branch_name = template.format(**context)
 	branch_name = branch_name.strip().replace(" ", "-")
-	if doc["name"] not in branch_name:
+	if key not in branch_name:
+		frappe.throw(_("Branch naming template must include the Dinext key."))
+	if doc["doctype"] == TICKET and not any(match.group() == key for match in TICKET_KEY.finditer(branch_name)):
 		frappe.throw(_("Branch naming template must include the Dinext key."))
 	if ".." in branch_name or branch_name.endswith("/"):
 		frappe.throw(_("Generated branch name is not a valid Git ref."))
 	return branch_name
 
 
+def _branch_work_item(doctype: str, name: str) -> dict[str, Any]:
+	if doctype != TICKET:
+		return get_work_item(doctype, name)
+
+	from dinext_git.api.development_panel import _should_show_gitlab_tab
+	from dinext_git.services.gitlab.matcher import resolve_key
+
+	doc = ticket_context(name, permission="write")
+	if not doc or not _should_show_gitlab_tab(doctype, doc, get_mappings_for_project(doc["project"])):
+		raise frappe.PermissionError
+	target = resolve_key(doc["key"])
+	if not target or (target["doctype"], str(target["name"])) != (doctype, name):
+		frappe.throw(_("Development key {0} is already assigned to another work item.").format(doc["key"]))
+	return doc
+
+
 def get_branch_dialog_options(doctype: str, name: str, mapping_name: str | None = None) -> dict[str, Any]:
-	doc = get_work_item(doctype, name)
+	doc = _branch_work_item(doctype, name)
 	mapping = _resolve_branch_mapping(doc, mapping_name)
 	branch_template = _resolve_branch_template(mapping)
 	base_branch = _resolve_base_branch(mapping)
@@ -213,7 +233,7 @@ def preview_branch(
 	branch_template: str | None = None,
 	base_branch: str | None = None,
 ) -> dict[str, Any]:
-	doc = get_work_item(doctype, name)
+	doc = _branch_work_item(doctype, name)
 	mapping = _resolve_branch_mapping(doc, mapping_name)
 	resolved_template = _resolve_branch_template(mapping, branch_template)
 	resolved_slug = _resolve_branch_slug_fragment(doc)
@@ -282,7 +302,7 @@ def create_branch(
 			target_doctype=doctype,
 			target_name=name,
 			link_source="branch_create",
-			extracted_key=doc["name"],
+			extracted_key=doc.get("key") or doc["name"],
 			is_primary=0 if _has_active_branch_artifact(doctype, name) else 1,
 		)
 	)

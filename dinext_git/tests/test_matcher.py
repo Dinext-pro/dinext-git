@@ -31,6 +31,14 @@ class TestMetaAwareMatcher(FrappeTestCase):
 		regex = naming_series_to_regex("ISS-.YYYY.-.#####")
 		self.assertTrue(re.fullmatch(regex, "ISS-2026-00042", flags=re.IGNORECASE))
 
+	def test_ticket_keys_keep_zero_padding_and_do_not_match_shorter_keys(self):
+		keys = extract_candidate_keys("feature/hd-ticket-0012-build and HD-TICKET-0123")
+		self.assertIn("HD-TICKET-0012", keys)
+		self.assertIn("HD-TICKET-0123", keys)
+		self.assertNotIn("HD-TICKET-012", keys)
+		self.assertNotIn("TICKET-0012", keys)
+		self.assertNotIn("HD-TICKET-0123", extract_candidate_keys("feature/HD-TICKET-0123x"))
+
 	def test_extract_candidate_keys_uses_task_meta_pattern(self):
 		project = make_project()
 		task = make_task(project)

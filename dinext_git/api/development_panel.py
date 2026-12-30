@@ -13,6 +13,7 @@ from dinext_git.services.gitlab.constants import (
 	DEVELOPMENT_STATUS_VALUES,
 )
 from dinext_git.services.gitlab.branch_actions import DEFAULT_BRANCH_TEMPLATE, get_branch_dialog_options, preview_branch
+from dinext_git.services.gitlab.helpdesk import TICKET, ticket_context
 from dinext_git.services.gitlab.panel_metadata import (
 	build_summary_timestamps,
 	build_user_avatar_lookup,
@@ -61,7 +62,7 @@ def _decorate_summary(summary: dict) -> dict:
 def _get_type_fieldname(doctype: str) -> str | None:
 	if doctype == "Task":
 		return "type"
-	if doctype == "Issue":
+	if doctype in ("Issue", TICKET):
 		return "issue_type"
 	return None
 
@@ -158,7 +159,8 @@ def _should_show_gitlab_tab(doctype: str, doc: dict, mappings: list[dict]) -> bo
 	if not type_fieldname:
 		return True
 
-	allow_all_types, allowed_types = _get_allowed_types_for_doctype(doc.get("project"), doctype)
+	rule_doctype = "Issue" if doctype == TICKET else doctype
+	allow_all_types, allowed_types = _get_allowed_types_for_doctype(doc.get("project"), rule_doctype)
 	if allow_all_types or not allowed_types:
 		return True
 
@@ -166,11 +168,16 @@ def _should_show_gitlab_tab(doctype: str, doc: dict, mappings: list[dict]) -> bo
 
 
 def _panel_payload(doctype: str, name: str) -> dict:
-	fields = ["name", "subject", "project", "status"]
-	type_fieldname = _get_type_fieldname(doctype)
-	if type_fieldname:
-		fields.append(type_fieldname)
-	doc = frappe.db.get_value(doctype, name, fields, as_dict=True)
+	if doctype == TICKET:
+		doc = ticket_context(name, permission="read")
+		if not doc:
+			raise frappe.PermissionError
+	else:
+		fields = ["name", "subject", "project", "status"]
+		type_fieldname = _get_type_fieldname(doctype)
+		if type_fieldname:
+			fields.append(type_fieldname)
+		doc = frappe.db.get_value(doctype, name, fields, as_dict=True)
 	mappings = get_mappings_for_project(doc.get("project"))
 	show_gitlab_tab = _should_show_gitlab_tab(doctype, doc, mappings)
 	if not show_gitlab_tab:

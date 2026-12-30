@@ -6,6 +6,7 @@ from frappe import _
 from frappe.model.document import Document
 
 from dinext_git.services.gitlab.validators import ensure_unique_value, validate_link_source
+from dinext_git.services.gitlab.store import work_item_project
 
 
 class DevelopmentArtifactLink(Document):
@@ -31,4 +32,4 @@ class DevelopmentArtifactLink(Document):
 			label=_("Artifact link UID"),
 		)
 		if not self.project and self.target_doctype and self.target_name:
-			self.project = frappe.db.get_value(self.target_doctype, self.target_name, "project")
+			self.project = work_item_project(self.target_doctype, self.target_name)

@@ -15,6 +15,8 @@ def apply_rules(
 	*,
 	context: dict | None = None,
 ) -> list[str]:
+	if target_doctype == "HD Ticket":
+		return []
 	rules = _load_matching_rules(target_doctype, target_name, development_event)
 	if not rules:
 		return []
