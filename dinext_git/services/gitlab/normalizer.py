@@ -11,6 +11,7 @@ from dinext_git.services.gitlab.matcher import resolve_key, resolve_keys
 from dinext_git.services.gitlab.store import (
 	build_artifact_link_payload,
 	build_artifact_payload,
+	get_mapping,
 	mark_artifacts_deleted,
 	mark_branch_artifacts_deleted,
 	upsert_artifact,
@@ -62,7 +63,7 @@ def _link_resolved_keys(
 	for doc in resolved_docs:
 		key = doc["matched_key"]
 		if doc["doctype"] == TICKET or TICKET_KEY.fullmatch(key):
-			project = frappe.db.get_value("GitLab Project Mapping", mapping, "project") if mapping else None
+			project = get_mapping(mapping)["project"] if mapping else None
 			if not project or project != doc.get("project"):
 				continue
 			if doc["doctype"] == TICKET and not frappe.db.get_value(TICKET, doc["name"], "name", for_update=True):
